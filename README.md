@@ -1,6 +1,7 @@
 # ShopSphere
 
 ShopSphere is an e-commerce application for browsing products, managing a cart and wishlist, placing orders, and getting help from an AI support assistant. The frontend is built with React and Vite, the API runs on Node.js, and MongoDB Atlas stores account and shopping data.
+ShopSphere includes products across electronics, fashion, beauty, home and kitchen, and travel. Search and filters help customers find products, while account pages make it easy to manage orders. The AI chat assistant can answer questions about products and store policies.
 
 ## Features
 

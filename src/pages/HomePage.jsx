@@ -237,7 +237,7 @@ function NewsletterForm({ showToast }) {
         { to_email: normalizedEmail },
         { publicKey: emailJsConfig.publicKey }
       );
-      showToast('Thanks for subscribing to ShopSphere updates. Check your inbox for a welcome email.', 'success');
+      showToast('Thanks for subscribing to ShopSphere updates!', 'success');
       setEmail('');
     } catch (error) {
       console.error('Failed to send the ShopSphere subscription email.', error);

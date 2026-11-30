@@ -1,19 +1,12 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { products } from '../data/products';
+import { Spinner } from '../components/LoadingUI';
 import { formatPrice } from '../utils/format';
 
 const ShopSphereContext = createContext(null);
 
 const STORAGE_KEYS = {
-  users: 'shopsphere-users',
-  session: 'shopsphere-current-user',
-  reviews: 'shopsphere-reviews',
-  cart: 'shopsphere-cart',
-  wishlist: 'shopsphere-wishlist',
-  inventory: 'shopsphere-inventory',
   theme: 'shopsphere-theme',
-  lastOrder: 'shopsphere-last-order',
-  orderHistory: 'shopsphere-order-history',
   recentlyViewed: 'shopsphere-recently-viewed'
 };
 
@@ -30,27 +23,26 @@ const writeJSON = (key, value) => {
   localStorage.setItem(key, JSON.stringify(value));
 };
 
+const apiRequest = async (endpoint, options = {}) => {
+  const token = localStorage.getItem('shopsphere-session-token');
+  const response = await fetch(endpoint, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...options.headers
+    }
+  });
+  const payload = await response.json();
+  if (!response.ok) {
+    throw new Error(payload.error || `Request failed (${response.status}).`);
+  }
+  return payload;
+};
+
 const productMap = Object.fromEntries(products.map((product) => [product.id, product]));
 const clampQuantity = (quantity, max = 9) => Math.max(1, Math.min(max, quantity));
-const readInventory = (orderHistory) => {
-  const savedInventory = readJSON(STORAGE_KEYS.inventory, null);
-  if (savedInventory && typeof savedInventory === 'object' && !Array.isArray(savedInventory)) {
-    return Object.fromEntries(products.map((product) => {
-      const stock = savedInventory[product.id];
-      return [product.id, Number.isInteger(stock) && stock >= 0 ? stock : product.stock];
-    }));
-  }
-
-  const inventory = Object.fromEntries(products.map((product) => [product.id, product.stock]));
-  (Array.isArray(orderHistory) ? orderHistory : []).forEach((order) => {
-    (Array.isArray(order.items) ? order.items : []).forEach((item) => {
-      const product = productMap[item.productId];
-      if (!product || !Number.isFinite(item.quantity) || item.quantity <= 0) return;
-      inventory[item.productId] = Math.max(0, inventory[item.productId] - item.quantity);
-    });
-  });
-  return inventory;
-};
+const defaultInventory = Object.fromEntries(products.map((product) => [product.id, product.stock]));
 
 const findSizeOption = (product, selectedSize) => {
   if (!product?.sizes || product.sizes.length === 0) return null;
@@ -67,28 +59,117 @@ const getPriceForVariant = (product, selectedSize) => {
 };
 
 export function ShopSphereProvider({ children }) {
-  const [users, setUsers] = useState(() => readJSON(STORAGE_KEYS.users, []));
-  const [currentUser, setCurrentUser] = useState(() => readJSON(STORAGE_KEYS.session, null));
-  const [cart, setCart] = useState(() => readJSON(STORAGE_KEYS.cart, []));
-  const [wishlist, setWishlist] = useState(() => readJSON(STORAGE_KEYS.wishlist, []));
+  const [currentUser, setCurrentUser] = useState(null);
+  const [cart, setCart] = useState([]);
+  const [wishlist, setWishlist] = useState([]);
   const [theme, setTheme] = useState(() => readJSON(STORAGE_KEYS.theme, 'light'));
-  const [lastOrder, setLastOrder] = useState(() => readJSON(STORAGE_KEYS.lastOrder, null));
-  const [orderHistory, setOrderHistory] = useState(() => readJSON(STORAGE_KEYS.orderHistory, []));
-  const [inventory, setInventory] = useState(() => readInventory(orderHistory));
+  const [lastOrder, setLastOrder] = useState(null);
+  const [orderHistory, setOrderHistory] = useState([]);
+  const [inventory, setInventory] = useState(defaultInventory);
   const [recentlyViewed, setRecentlyViewed] = useState(() => readJSON(STORAGE_KEYS.recentlyViewed, []));
-  const [reviews, setReviews] = useState(() => readJSON(STORAGE_KEYS.reviews, {}));
+  const [reviews, setReviews] = useState({});
+  const [accountDataReady, setAccountDataReady] = useState(() => !localStorage.getItem('shopsphere-session-token'));
   const [toasts, setToasts] = useState([]);
+  const orderInProgress = useRef(false);
 
-  useEffect(() => writeJSON(STORAGE_KEYS.users, users), [users]);
-  useEffect(() => writeJSON(STORAGE_KEYS.session, currentUser), [currentUser]);
-  useEffect(() => writeJSON(STORAGE_KEYS.cart, cart), [cart]);
-  useEffect(() => writeJSON(STORAGE_KEYS.wishlist, wishlist), [wishlist]);
-  useEffect(() => writeJSON(STORAGE_KEYS.inventory, inventory), [inventory]);
+  const applyAccountState = (state = {}, savedWishlist = [], sharedInventory = {}) => {
+    setCart(Array.isArray(state.cart) ? state.cart : []);
+    setWishlist(Array.isArray(savedWishlist) ? savedWishlist : []);
+    setInventory({
+      ...defaultInventory,
+      ...(sharedInventory && typeof sharedInventory === 'object' ? sharedInventory : {})
+    });
+    setLastOrder(state.lastOrder || null);
+    setOrderHistory(Array.isArray(state.orderHistory) ? state.orderHistory : []);
+    setAccountDataReady(true);
+  };
+
+  useEffect(() => {
+    const token = localStorage.getItem('shopsphere-session-token');
+    if (!token) {
+      setAccountDataReady(true);
+      apiRequest('/api/inventory')
+        .then(({ inventory: sharedInventory }) => {
+          setInventory({ ...defaultInventory, ...(sharedInventory || {}) });
+        })
+        .catch((error) => {
+          showToast(`Unable to load inventory: ${error.message}`, 'error');
+        });
+      return;
+    }
+
+    apiRequest('/api/session')
+      .then(({ user, state, wishlist: savedWishlist, inventory: sharedInventory }) => {
+        setCurrentUser(user);
+        applyAccountState(state, savedWishlist, sharedInventory);
+      })
+      .catch((error) => {
+        localStorage.removeItem('shopsphere-session-token');
+        setAccountDataReady(true);
+        showToast(`Could not restore your account: ${error.message}`, 'error');
+        apiRequest('/api/inventory')
+          .then(({ inventory: sharedInventory }) => {
+            setInventory({ ...defaultInventory, ...(sharedInventory || {}) });
+          })
+          .catch((inventoryError) => {
+            showToast(`Unable to load inventory: ${inventoryError.message}`, 'error');
+          });
+      });
+  }, []);
+
+  useEffect(() => {
+    apiRequest('/api/reviews')
+      .then(({ reviews: savedReviews }) => {
+        setReviews(savedReviews && typeof savedReviews === 'object' ? savedReviews : {});
+      })
+      .catch((error) => {
+        showToast(`Unable to load reviews: ${error.message}`, 'error');
+      });
+  }, [currentUser]);
+
   useEffect(() => writeJSON(STORAGE_KEYS.theme, theme), [theme]);
-  useEffect(() => writeJSON(STORAGE_KEYS.lastOrder, lastOrder), [lastOrder]);
-  useEffect(() => writeJSON(STORAGE_KEYS.orderHistory, orderHistory), [orderHistory]);
   useEffect(() => writeJSON(STORAGE_KEYS.recentlyViewed, recentlyViewed), [recentlyViewed]);
-  useEffect(() => writeJSON(STORAGE_KEYS.reviews, reviews), [reviews]);
+
+  useEffect(() => {
+    if (!currentUser || !accountDataReady) return undefined;
+    const timer = window.setTimeout(() => {
+      apiRequest('/api/account/state', {
+        method: 'PUT',
+        body: JSON.stringify({
+          state: { cart, lastOrder, orderHistory }
+        })
+      }).catch((error) => {
+        showToast(`Unable to save your account data: ${error.message}`, 'error');
+      });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [currentUser, accountDataReady, cart, lastOrder, orderHistory]);
+
+  useEffect(() => {
+    if (!currentUser || !accountDataReady) return undefined;
+    const timer = window.setTimeout(() => {
+      apiRequest('/api/account/wishlist', {
+        method: 'PUT',
+        body: JSON.stringify({ items: wishlist })
+      }).catch((error) => {
+        showToast(`Unable to save your wishlist: ${error.message}`, 'error');
+      });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [currentUser, accountDataReady, wishlist]);
+
+  useEffect(() => {
+    if (!currentUser || !accountDataReady) return undefined;
+    const timer = window.setTimeout(() => {
+      apiRequest('/api/inventory', {
+        method: 'PUT',
+        body: JSON.stringify({ inventory })
+      }).catch((error) => {
+        showToast(`Unable to save inventory: ${error.message}`, 'error');
+      });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [currentUser, accountDataReady, inventory]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -108,31 +189,49 @@ export function ShopSphereProvider({ children }) {
     return false;
   };
 
-  const register = ({ name, email, password }) => {
-    const normalizedEmail = email.trim().toLowerCase();
-    if (users.some((user) => user.email === normalizedEmail)) {
-      return { ok: false, message: 'An account with this email already exists.' };
+  const register = async ({ name, email, password }) => {
+    try {
+      await apiRequest('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ name, email, password })
+      });
+      showToast('Registration successful. Please login with the same details.', 'success');
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: error.message };
     }
-    const nextUser = { name: name.trim(), email: normalizedEmail, password };
-    setUsers((existing) => [...existing, nextUser]);
-    showToast('Registration successful. Please login with the same details.', 'success');
-    return { ok: true };
   };
 
-  const login = ({ email, password }) => {
-    const normalizedEmail = email.trim().toLowerCase();
-    const matchedUser = users.find((user) => user.email === normalizedEmail && user.password === password);
-    if (!matchedUser) {
-      return { ok: false, message: 'Invalid email or password.' };
+  const login = async ({ email, password }) => {
+    try {
+      const { token, user, state, wishlist: savedWishlist, inventory: sharedInventory } = await apiRequest('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password })
+      });
+      localStorage.setItem('shopsphere-session-token', token);
+      setAccountDataReady(false);
+      applyAccountState(state, savedWishlist, sharedInventory);
+      setCurrentUser(user);
+      showToast(`Welcome back, ${user.name}!`, 'success');
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: error.message };
     }
-    setCurrentUser({ name: matchedUser.name, email: matchedUser.email });
-    showToast(`Welcome back, ${matchedUser.name}!`, 'success');
-    return { ok: true };
   };
 
   const logout = () => {
     if (!window.confirm('Are you sure you want to log out?')) return;
+    apiRequest('/api/auth/logout', { method: 'POST' }).catch((error) => {
+      showToast(`Could not end the server session: ${error.message}`, 'error');
+    });
+    localStorage.removeItem('shopsphere-session-token');
     setCurrentUser(null);
+    setCart([]);
+    setWishlist([]);
+    setLastOrder(null);
+    setOrderHistory([]);
+    setReviews({});
+    setAccountDataReady(true);
     showToast('You have been successfully logged out.', 'success');
   };
 
@@ -261,20 +360,49 @@ export function ShopSphereProvider({ children }) {
     });
   };
 
-  const addReview = (productId, { rating, comment = '' }) => {
+  const addReview = async (productId, { rating, comment = '' }) => {
     if (!currentUser) {
       return { ok: false, message: 'Login required to submit a review.' };
     }
-    const next = { user: currentUser.email, name: currentUser.name, rating: Number(rating), comment: comment.trim(), date: new Date().toISOString() };
-    setReviews((existing) => {
-      const productReviews = existing[productId] ? [...existing[productId], next] : [next];
-      return { ...existing, [productId]: productReviews };
-    });
-    showToast('Thanks for your review!', 'success');
-    return { ok: true };
+    try {
+      const { review } = await apiRequest('/api/reviews', {
+        method: 'POST',
+        body: JSON.stringify({ productId, rating: Number(rating), comment: comment.trim() })
+      });
+      setReviews((existing) => ({
+        ...existing,
+        [productId]: [...(existing[productId] || []), review]
+      }));
+      showToast('Thanks for your review!', 'success');
+      return { ok: true };
+    } catch (error) {
+      showToast(`Unable to save your review: ${error.message}`, 'error');
+      return { ok: false, message: error.message };
+    }
   };
 
-  const placeOrder = (orderDetails) => {
+  const deleteReview = async (productId, reviewId) => {
+    if (!currentUser || !reviewId) {
+      showToast('Please log in to delete your review.', 'info');
+      return false;
+    }
+
+    try {
+      await apiRequest(`/api/reviews/${encodeURIComponent(reviewId)}`, { method: 'DELETE' });
+      setReviews((existing) => ({
+        ...existing,
+        [productId]: (existing[productId] || []).filter((review) => review.reviewId !== reviewId)
+      }));
+      showToast('Your review has been deleted.', 'success');
+      return true;
+    } catch (error) {
+      showToast(`Unable to delete your review: ${error.message}`, 'error');
+      return false;
+    }
+  };
+
+  const placeOrder = async (orderDetails) => {
+    if (orderInProgress.current) return null;
     const unavailableItem = cart.find((item) => {
       const product = productMap[item.productId];
       const stockLimit = inventory[item.productId] ?? product?.stock ?? 0;
@@ -308,12 +436,37 @@ export function ShopSphereProvider({ children }) {
       returns: [],
       estimatedDelivery: '2-4 days'
     };
-    setInventory((existing) => cart.reduce((next, item) => ({
+    const nextInventory = cart.reduce((next, item) => ({
       ...next,
-      [item.productId]: Math.max(0, (existing[item.productId] ?? productMap[item.productId]?.stock ?? 0) - item.quantity)
-    }), { ...existing }));
+      [item.productId]: Math.max(0, (inventory[item.productId] ?? productMap[item.productId]?.stock ?? 0) - item.quantity)
+    }), { ...inventory });
+    const nextOrderHistory = [savedOrder, ...orderHistory];
+    orderInProgress.current = true;
+    try {
+      await apiRequest('/api/inventory', {
+        method: 'PUT',
+        body: JSON.stringify({ inventory: nextInventory })
+      });
+      await apiRequest('/api/account/state', {
+        method: 'PUT',
+        body: JSON.stringify({
+          state: {
+            cart: [],
+            lastOrder: savedOrder,
+            orderHistory: nextOrderHistory
+          }
+        })
+      });
+    } catch (error) {
+      showToast(`Unable to save your order and update inventory: ${error.message}`, 'error');
+      return null;
+    } finally {
+      orderInProgress.current = false;
+    }
+
+    setInventory(nextInventory);
     setLastOrder(savedOrder);
-    setOrderHistory((existing) => [savedOrder, ...existing]);
+    setOrderHistory(nextOrderHistory);
     setCart([]);
     showToast('Order placed successfully.', 'success');
     return savedOrder;
@@ -431,7 +584,6 @@ export function ShopSphereProvider({ children }) {
 
   const value = useMemo(
     () => ({
-      users,
       currentUser,
       cart,
       cartItems,
@@ -448,6 +600,7 @@ export function ShopSphereProvider({ children }) {
       reviews,
       toasts,
       addReview,
+      deleteReview,
       register,
       login,
       logout,
@@ -467,7 +620,6 @@ export function ShopSphereProvider({ children }) {
       dismissToast: (id) => setToasts((existing) => existing.filter((toast) => toast.id !== id))
     }),
     [
-      users,
       currentUser,
       cart,
       cartItems,
@@ -480,9 +632,14 @@ export function ShopSphereProvider({ children }) {
       userLastOrder,
       userOrderHistory,
       recentlyViewedItems,
+      reviews,
       toasts
     ]
   );
+
+  if (!accountDataReady) {
+    return <div className="container page-section"><Spinner /></div>;
+  }
 
   return <ShopSphereContext.Provider value={value}>{children}</ShopSphereContext.Provider>;
 }

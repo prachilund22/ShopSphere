@@ -85,6 +85,12 @@ export const MinusIcon = () => (
   </svg>
 );
 
+export const TrashIcon = () => (
+  <svg {...baseProps} aria-hidden="true">
+    <path d="M4 7h16M10 11v6M14 11v6M6 7l1 14h10l1-14M9 7V4h6v3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
 export const StarIcon = ({ filled = false }) => (
   <svg {...baseProps} viewBox="0 0 24 24">
     <path

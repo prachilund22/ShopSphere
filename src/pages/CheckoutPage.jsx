@@ -52,12 +52,12 @@ export function CheckoutPage() {
     );
   }
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     if (!form.name || !form.phone || !form.address || !form.city || !form.state || !form.pincode) {
       return;
     }
-    const savedOrder = placeOrder({
+    const savedOrder = await placeOrder({
       shippingAddress: form,
       paymentMethod,
       total

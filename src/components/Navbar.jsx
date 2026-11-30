@@ -8,7 +8,7 @@ import { CartIcon, ChevronIcon, CloseIcon, HeartIcon, MenuIcon, MoonIcon, Search
 export function Navbar() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { cartCount, wishlistCount, currentUser, theme, toggleTheme, showToast, logout } = useShopSphere();
+  const { cartCount, wishlistCount, currentUser, theme, toggleTheme, showToast } = useShopSphere();
   const [searchTerm, setSearchTerm] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
@@ -141,15 +141,10 @@ export function Navbar() {
             </>
           )}
           {currentUser ? (
-            <div className="profile-chip-wrap">
-              <NavLink to="/profile" className="profile-chip">
-                <UserIcon />
-                <span>{currentUser.name.split(' ')[0]}</span>
-              </NavLink>
-              <button type="button" className="btn btn-ghost logout-btn" onClick={logout}>
-                Logout
-              </button>
-            </div>
+            <NavLink to="/profile" className="profile-chip">
+              <UserIcon />
+              <span>{currentUser.name.split(' ')[0]}</span>
+            </NavLink>
           ) : (
             <div className="auth-links">
               <NavLink to="/login" className="btn btn-ghost">

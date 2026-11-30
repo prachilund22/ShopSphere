@@ -18,9 +18,9 @@ export function RegisterPage() {
     return <Navigate to="/profile" replace />;
   }
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    const result = register(form);
+    const result = await register(form);
     if (!result.ok) {
       setError(result.message);
       return;

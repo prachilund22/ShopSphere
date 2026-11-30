@@ -23,7 +23,7 @@ const siteKnowledge = {
       name: category,
       productCount: products.filter((product) => product.category === category).length
     })),
-    inventoryNote: 'Stock counts update after demo purchases and persist in this browser; they are not live retailer inventory.'
+    inventoryNote: 'Shared stock counts are stored in MongoDB Atlas and update after purchases; they are not live retailer inventory.'
   },
   promotions: deals,
   policies: {
@@ -33,7 +33,7 @@ const siteKnowledge = {
       WELCOME5: '5% off the cart subtotal.'
     },
     returns: 'A return can be requested within 3 days of purchase. A request does not guarantee approval. The app does not define a refund processing time.',
-    delivery: 'The demo app assigns a 2-4 day estimated delivery window to new orders; it is not a live carrier estimate.'
+    delivery: 'Orders show a 2-4 day estimated delivery window; this is not a carrier estimate.'
   },
   websiteFeatures: [
     'Home page: featured products, categories, promotional banners, and trending products.',
@@ -43,9 +43,11 @@ const siteKnowledge = {
     'Checkout: login is required; the form collects a shipping address and offers UPI, card, and cash-on-delivery choices.',
     'Wishlist: view saved products.',
     'Account: registration, login, profile, and order history.',
-    'Orders: local order summary, status timeline, and return-request history.',
-    'This is a demo storefront. Accounts, carts, wishlists, and orders are stored in browser local storage. The payment UI is simulated; do not claim a real payment was processed.',
-    'The order tracking timeline is simulated and must not be described as live carrier tracking.'
+    'Orders: account-specific order summary, status timeline, and return-request history persisted in MongoDB Atlas.',
+    'ShopSphere is an e-commerce storefront. Account names, emails, hashed passwords, carts, and orders are stored in MongoDB Atlas. Wishlists and reviews are stored in separate collections, and inventory is shared in its own collection. Theme and recently viewed products stay in the current browser.',
+    'Newsletter: when EmailJS is configured, the form sends the configured email template. The success message confirms subscription but does not promise a welcome email.',
+    'The checkout page offers UPI, card, and cash-on-delivery options. Do not claim that a payment was processed.',
+    'Order status follows the in-app timeline and is not connected to live carrier tracking.'
   ]
 };
 

@@ -99,7 +99,6 @@ export function ProductListingPage() {
               <option value="best">Best Rating</option>
               <option value="priceLow">Price Low to High</option>
               <option value="priceHigh">Price High to Low</option>
-              <option value="rating">Best Rating</option>
               <option value="newest">Newest Products</option>
             </select>
           </div>

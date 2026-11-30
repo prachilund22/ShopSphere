@@ -19,9 +19,9 @@ export function LoginPage() {
     return <Navigate to="/" replace />;
   }
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    const result = login(form);
+    const result = await login(form);
     if (!result.ok) {
       setError(result.message);
       return;

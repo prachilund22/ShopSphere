@@ -7,10 +7,10 @@ export function UserProfilePage() {
 
   if (!currentUser) {
     return (
-      <section className="container page-section">
+      <section className="container page-section profile-login-required">
         <div className="empty-state">
           <h1>Please login first</h1>
-          <p>Your profile and session data are stored in local storage after login.</p>
+          <p>Your profile and shopping data are stored securely in your ShopSphere account.</p>
           <div className="hero-actions">
             <Link to="/login" className="btn btn-primary">Login</Link>
             <Link to="/register" className="btn btn-ghost">Register</Link>

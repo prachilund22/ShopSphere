@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { products } from '../data/products';
 import { useShopSphere } from '../context/ShopSphereContext';
-import { HeartIcon, MinusIcon, PlusIcon, StarIcon } from '../components/Icons';
+import { HeartIcon, MinusIcon, PlusIcon, StarIcon, TrashIcon } from '../components/Icons';
 import { formatPrice } from '../utils/format';
 import { SkeletonCardGrid } from '../components/LoadingUI';
 
@@ -27,7 +27,8 @@ function ReviewForm({ onSubmit }) {
     if (!rating) return;
     setSubmitting(true);
     try {
-      await onSubmit({ rating, comment });
+      const result = await onSubmit({ rating, comment });
+      if (result?.ok === false) return;
       setComment('');
       setRating(5);
     } finally {
@@ -57,7 +58,7 @@ function ReviewForm({ onSubmit }) {
 export function ProductDetailsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { wishlist, toggleWishlist, addToCart, addRecentlyViewed, currentUser, reviews, addReview, showToast, inventory } = useShopSphere();
+  const { wishlist, toggleWishlist, addToCart, addRecentlyViewed, currentUser, reviews, addReview, deleteReview, showToast, inventory } = useShopSphere();
   const [loading, setLoading] = useState(true);
   const [quantity, setQuantity] = useState(1);
 
@@ -256,7 +257,7 @@ export function ProductDetailsPage() {
             </div>
 
             <div className="details-actions">
-              <button type="button" className="btn btn-primary" disabled={availableStock <= 0} onClick={() => { if (addToCart(product.id, quantity, { selectedSize })) showToast(`Added to cart — ${selectedSize}`, 'success'); }}>{availableStock > 0 ? 'Add to Cart' : 'Out of Stock'}</button>
+              <button type="button" className="btn btn-primary" disabled={availableStock <= 0} onClick={() => addToCart(product.id, quantity, { selectedSize })}>{availableStock > 0 ? 'Add to Cart' : 'Out of Stock'}</button>
               <button type="button" className={`btn btn-ghost ${wishlisted ? 'active' : ''}`} onClick={() => toggleWishlist(product.id)}>
                 <HeartIcon filled={wishlisted} /> {wishlisted ? 'Wishlisted' : 'Wishlist'}
               </button>
@@ -276,8 +277,23 @@ export function ProductDetailsPage() {
                     <div className="reviews-list">
                       {stored.length === 0 ? <small>No customer reviews yet.</small> : (
                         stored.slice().reverse().map((r, i) => (
-                          <div key={i} className="review-item">
-                            <strong>{r.name}</strong>
+                          <div key={r.reviewId || i} className="review-item">
+                            <div className="review-item-header">
+                              <strong>{r.name}</strong>
+                              {currentUser && r.isMine && (
+                                <button
+                                  type="button"
+                                  className="review-delete-button"
+                                  aria-label={`Delete your review for ${product.title}`}
+                                  onClick={async () => {
+                                    if (!window.confirm('Delete your review? This cannot be undone.')) return;
+                                    await deleteReview(product.id, r.reviewId);
+                                  }}
+                                >
+                                  <TrashIcon />
+                                </button>
+                              )}
+                            </div>
                             <div className="rating-stars"><span>{r.rating} / 5</span></div>
                             {r.comment && <p>{r.comment}</p>}
                             <small className="muted">{new Date(r.date).toLocaleString()}</small>
@@ -292,10 +308,11 @@ export function ProductDetailsPage() {
               <div className="leave-review">
                 {currentUser ? (
                   <ReviewForm onSubmit={async (data) => {
-                    const res = addReview(product.id, data);
+                    const res = await addReview(product.id, data);
                     if (res.ok) {
                       setDisplayImage(product.image);
                     }
+                    return res;
                   }} />
                 ) : (
                   <p>Please <a href="/login">login</a> to leave a review.</p>
